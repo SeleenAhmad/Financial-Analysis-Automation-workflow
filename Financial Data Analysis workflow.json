@@ -1,0 +1,2535 @@
+{
+  "name": "Financial Data Analysis workflow (fixed)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        320
+      ],
+      "id": "1391df7f-3bde-4c91-b5f7-8a97bef8da8e",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1-bUUX9u1cUYjKEUlZ4-O6xJgnyj9A8w9zRWvXfFUsw4",
+          "mode": "list",
+          "cachedResultName": "financial_raw_data",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1-bUUX9u1cUYjKEUlZ4-O6xJgnyj9A8w9zRWvXfFUsw4/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 525281770,
+          "mode": "list",
+          "cachedResultName": "financial_transactions_raw",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1-bUUX9u1cUYjKEUlZ4-O6xJgnyj9A8w9zRWvXfFUsw4/edit#gid=525281770"
+        },
+        "filtersUI": {
+          "values": []
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        224,
+        320
+      ],
+      "id": "39aaf41d-3b7c-4cb6-940a-cb57bd4b00ba",
+      "name": "financial data",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "kxlwWRtE6XaBqrzS",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "08ffbfe5-81c1-4fef-965c-a97c80aac0d6",
+              "name": "Transaction_ID",
+              "value": "={{ $json.Transaction_ID }}",
+              "type": "string"
+            },
+            {
+              "id": "d654183b-1767-4e35-8140-ce696027d3ce",
+              "name": "Category",
+              "value": "={{ $json.Category }}",
+              "type": "string"
+            },
+            {
+              "id": "4bb3ffc7-100e-4e3c-8cc5-78642de8f8b6",
+              "name": "Amount",
+              "value": "={{ $json.Amount }}",
+              "type": "string"
+            },
+            {
+              "id": "9ca796c3-b130-44c6-8935-652a63a8e554",
+              "name": "Department",
+              "value": "={{ $json.Department }}",
+              "type": "string"
+            },
+            {
+              "id": "6aecebe6-b780-401c-902d-46b1d916d0b8",
+              "name": "Description",
+              "value": "={{ $json.Description }}",
+              "type": "string"
+            },
+            {
+              "id": "5822b46b-079d-4036-a0dc-736a19fb2ce2",
+              "name": "Currency",
+              "value": "={{ $json.Currency }}",
+              "type": "string"
+            },
+            {
+              "id": "49a96082-90c1-4e71-b50f-66d363ea33a3",
+              "name": "Status",
+              "value": "={{ $json.Status }}",
+              "type": "string"
+            },
+            {
+              "id": "85f8dd12-f4e4-4848-9f9f-78e6299e863d",
+              "name": "row_number",
+              "value": "={{ $json.row_number }}",
+              "type": "number"
+            },
+            {
+              "id": "d5bae951-58ad-4c56-9295-49478865fe17",
+              "name": "Transaction_Date",
+              "value": "={{ $json.Transaction_Date }}",
+              "type": "string"
+            },
+            {
+              "id": "72a14ad2-e3d4-49cd-ac68-cd3ad0e86b89",
+              "name": "Transaction_Type",
+              "value": "={{ $json.Transaction_Type }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        448,
+        320
+      ],
+      "id": "9bfa34de-2fb1-4df7-af73-e2d701e948fa",
+      "name": "Renaming"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst items = $input.all();\n\nreturn items.map(item => {\n  const data = item.json;\n\n  // 1. Preserve original values\n  const rawAmount = data.Amount;\n  const rawCurrency = String(data.Currency ?? \"\")\n    .trim()\n    .toUpperCase();\n\n  const flags = [];\n  const reasons = [];\n\n  function addIssue(flag, reason) {\n    if (!flags.includes(flag)) {\n      flags.push(flag);\n      reasons.push(reason);\n    }\n  }\n\n  let cleanedAmount = null;\n  let embeddedCurrency = null;\n\n  // 2. Validate Transaction ID and duplicates\n  if (\n    data.Duplicate_Flag === \"MISSING_ID\" ||\n    !String(data.Transaction_ID ?? \"\").trim()\n  ) {\n    addIssue(\"MISSING_TRANSACTION_ID\", \"Transaction ID is missing\");\n\n  } else if (\n    data.Duplicate_Flag === \"DUPLICATE\"\n  ) {\n    addIssue(\"DUPLICATE_ID\", \"Duplicate transaction ID detected\");\n  }\n\n  // 3. Validate date\n  const dateFlag = String(data.Date_Validation_Flag ?? \"\").toUpperCase();\n\n  if (dateFlag === \"INVALID_DATE\") {\n    addIssue(\"INVALID_DATE\", \"Transaction date is invalid\");\n\n  } else if (\n    dateFlag === \"MISSING_DATE\" ||\n    !data.Transaction_Date_Cleaned\n  ) {\n    addIssue(\"MISSING_DATE\", \"Transaction date is missing\");\n  }\n\n  // 4. Incorporate categorical validation\n  const categoricalFlags = Array.isArray(data.Categorical_Flags)\n    ? data.Categorical_Flags\n    : [];\n\n  for (const flag of categoricalFlags) {\n    if (flag.endsWith(\"_MISSING\")) {\n      addIssue(flag, `Missing categorical value: ${flag}`);\n\n    } else if (flag.endsWith(\"_UNKNOWN\")) {\n      addIssue(flag, `Unknown categorical value: ${flag}`);\n    }\n  }\n\n  // Fallback if the categorical review flag is true\n  if (\n    data.Categorical_Review_Required === true &&\n    categoricalFlags.length === 0\n  ) {\n    addIssue(\n      \"CATEGORICAL_REVIEW_REQUIRED\",\n      \"Categorical validation requires review\"\n    );\n  }\n\n  // 5. Validate amount\n  if (\n    rawAmount === null ||\n    rawAmount === undefined ||\n    String(rawAmount).trim() === \"\"\n  ) {\n    addIssue(\"MISSING_AMOUNT\", \"Amount is missing\");\n\n  } else {\n    const amountText = String(rawAmount).trim();\n\n    const pattern =\n      /^(?:([A-Za-z]{3})\\s*)?([+-]?(?:\\d+|\\d{1,3}(?:,\\d{3})+)(?:\\.\\d+)?)(?:\\s*([A-Za-z]{3}))?$/;\n\n    const match = amountText.match(pattern);\n\n    if (!match) {\n      addIssue(\"INVALID_AMOUNT\", \"Amount format is invalid\");\n\n    } else {\n      const prefixCurrency = match[1]?.toUpperCase();\n      const numericText = match[2].replace(/,/g, \"\");\n      const suffixCurrency = match[3]?.toUpperCase();\n\n      const number = Number(numericText);\n\n      if (!Number.isFinite(number)) {\n        addIssue(\"INVALID_AMOUNT\", \"Amount is not a finite number\");\n\n      } else {\n        cleanedAmount = number;\n\n        // 6. Check embedded currency\n        if (\n          prefixCurrency &&\n          suffixCurrency &&\n          prefixCurrency !== suffixCurrency\n        ) {\n          addIssue(\n            \"CURRENCY_CONFLICT\",\n            \"Prefix and suffix currencies differ\"\n          );\n\n          cleanedAmount = null;\n\n        } else {\n          embeddedCurrency = prefixCurrency || suffixCurrency;\n\n          if (embeddedCurrency) {\n            if (!rawCurrency) {\n              addIssue(\n                \"MISSING_CURRENCY\",\n                \"Currency field is missing\"\n              );\n\n              cleanedAmount = null;\n\n            } else if (embeddedCurrency !== rawCurrency) {\n              addIssue(\n                \"CURRENCY_MISMATCH\",\n                \"Amount currency differs from Currency field\"\n              );\n\n              cleanedAmount = null;\n\n            } else {\n              addIssue(\n                \"REVIEW_FORMAT\",\n                \"Currency was embedded in Amount\"\n              );\n            }\n          }\n        }\n\n        // 7. Flag negative amounts\n        if (cleanedAmount !== null && cleanedAmount < 0) {\n          addIssue(\n            \"REVIEW_NEGATIVE\",\n            \"Negative amount requires transaction review\"\n          );\n        }\n      }\n    }\n  }\n\n  // 8. Check missing currency independently\n  if (!rawCurrency) {\n    addIssue(\"MISSING_CURRENCY\", \"Currency field is missing\");\n  }\n\n  // 9. Determine blocking issues\n  const blockingFlags = [\n    \"MISSING_AMOUNT\",\n    \"INVALID_AMOUNT\",\n    \"CURRENCY_CONFLICT\",\n    \"CURRENCY_MISMATCH\",\n    \"MISSING_CURRENCY\"\n  ];\n\n  const hasBlockingIssue = flags.some(flag =>\n    blockingFlags.includes(flag)\n  );\n\n  // 10. Determine final disposition\n  let disposition;\n\n  if (hasBlockingIssue) {\n    disposition = \"QUARANTINE\";\n\n  } else if (flags.length > 0) {\n    disposition = \"REVIEW\";\n\n  } else {\n    disposition = \"ACCEPT\";\n  }\n\n  // 11. Include only accepted records in financial analysis\n  const includeInAnalysis =\n    disposition === \"ACCEPT\" &&\n    cleanedAmount !== null &&\n    cleanedAmount >= 0;\n\n  // 12. Return original data plus audit fields\n  return {\n    json: {\n      ...data,\n\n      Amount_Raw: rawAmount,\n      Amount_Cleaned: cleanedAmount,\n\n      Data_Quality_Flag: flags.length\n        ? flags[0]\n        : \"VALID\",\n\n      All_Flags: flags,\n      Review_Required: flags.length > 0,\n      Review_Reason: reasons.join(\"; \"),\n\n      Record_Disposition: disposition,\n      Include_In_Financial_Analysis: includeInAnalysis\n    }\n  };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        320
+      ],
+      "id": "399d7aa5-793f-4a7f-8396-b0fcfa9022bf",
+      "name": "Data Validation"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "48a8ce45-7459-4c35-9f44-10fb54198d06",
+              "leftValue": "={{ $json.Record_Disposition }}",
+              "rightValue": "QUARANTINE",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1728,
+        240
+      ],
+      "id": "3a63a3b6-9bf3-40f4-ba7a-c565732e43da",
+      "name": "quarantineCheck"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "8d68c72d-1359-42c4-9a88-20cb264e94e9",
+              "leftValue": "={{ $json.Record_Disposition }}",
+              "rightValue": "ACCEPT",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1920,
+        416
+      ],
+      "id": "f83da620-50d9-4435-9957-04b10132d541",
+      "name": "AcceptanceCheck"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1-bUUX9u1cUYjKEUlZ4-O6xJgnyj9A8w9zRWvXfFUsw4",
+          "mode": "list",
+          "cachedResultName": "financial_raw_data",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1-bUUX9u1cUYjKEUlZ4-O6xJgnyj9A8w9zRWvXfFUsw4/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1312512180,
+          "mode": "list",
+          "cachedResultName": "Review_Transactions",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1-bUUX9u1cUYjKEUlZ4-O6xJgnyj9A8w9zRWvXfFUsw4/edit#gid=1312512180"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "Transaction_ID",
+              "displayName": "Transaction_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Transaction_Date",
+              "displayName": "Transaction_Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Transaction_Type",
+              "displayName": "Transaction_Type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Category",
+              "displayName": "Category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Department",
+              "displayName": "Department",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Description",
+              "displayName": "Description",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Amount",
+              "displayName": "Amount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Currency",
+              "displayName": "Currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Amount_Raw",
+              "displayName": "Amount_Raw",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Amount_Cleaned",
+              "displayName": "Amount_Cleaned",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Data_Quality_Flag",
+              "displayName": "Data_Quality_Flag",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "All_Flags",
+              "displayName": "All_Flags",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Review_Required",
+              "displayName": "Review_Required",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Review_Reason",
+              "displayName": "Review_Reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Record_Disposition",
+              "displayName": "Record_Disposition",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Include_In_Financial_Analysis",
+              "displayName": "Include_In_Financial_Analysis",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Transaction_ID_Normalized",
+              "displayName": "Transaction_ID_Normalized",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Duplicate_Flag",
+              "displayName": "Duplicate_Flag",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Duplicate_Count",
+              "displayName": "Duplicate_Count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Duplicate_Review_Required",
+              "displayName": "Duplicate_Review_Required",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Transaction_Date_Raw",
+              "displayName": "Transaction_Date_Raw",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Transaction_Date_Cleaned",
+              "displayName": "Transaction_Date_Cleaned",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Date_Validation_Flag",
+              "displayName": "Date_Validation_Flag",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Transaction_Type_Cleaned",
+              "displayName": "Transaction_Type_Cleaned",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Status_Cleaned",
+              "displayName": "Status_Cleaned",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Department_Cleaned",
+              "displayName": "Department_Cleaned",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Category_Cleaned",
+              "displayName": "Category_Cleaned",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Categorical_Flags",
+              "displayName": "Categorical_Flags",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Categorical_Review_Required",
+              "displayName": "Categorical_Review_Required",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2144,
+        608
+      ],
+      "id": "3c9b9d20-22a4-413d-8dd2-90b2e024af8e",
+      "name": "UnderReview",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "kxlwWRtE6XaBqrzS",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1-bUUX9u1cUYjKEUlZ4-O6xJgnyj9A8w9zRWvXfFUsw4",
+          "mode": "list",
+          "cachedResultName": "financial_raw_data",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1-bUUX9u1cUYjKEUlZ4-O6xJgnyj9A8w9zRWvXfFUsw4/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1213718319,
+          "mode": "list",
+          "cachedResultName": "Quarantine",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1-bUUX9u1cUYjKEUlZ4-O6xJgnyj9A8w9zRWvXfFUsw4/edit#gid=1213718319"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "Transaction_ID",
+              "displayName": "Transaction_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Transaction_Date",
+              "displayName": "Transaction_Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Transaction_Type",
+              "displayName": "Transaction_Type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Category",
+              "displayName": "Category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Department",
+              "displayName": "Department",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Description",
+              "displayName": "Description",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Amount",
+              "displayName": "Amount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Currency",
+              "displayName": "Currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Amount_Raw",
+              "displayName": "Amount_Raw",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Amount_Cleaned",
+              "displayName": "Amount_Cleaned",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Data_Quality_Flag",
+              "displayName": "Data_Quality_Flag",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "All_Flags",
+              "displayName": "All_Flags",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Review_Required",
+              "displayName": "Review_Required",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Review_Reason",
+              "displayName": "Review_Reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Record_Disposition",
+              "displayName": "Record_Disposition",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Include_In_Financial_Analysis",
+              "displayName": "Include_In_Financial_Analysis",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Transaction_ID_Normalized",
+              "displayName": "Transaction_ID_Normalized",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Duplicate_Flag",
+              "displayName": "Duplicate_Flag",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Duplicate_Count",
+              "displayName": "Duplicate_Count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Duplicate_Review_Required",
+              "displayName": "Duplicate_Review_Required",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Transaction_Date_Raw",
+              "displayName": "Transaction_Date_Raw",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Transaction_Date_Cleaned",
+              "displayName": "Transaction_Date_Cleaned",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Date_Validation_Flag",
+              "displayName": "Date_Validation_Flag",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Transaction_Type_Cleaned",
+              "displayName": "Transaction_Type_Cleaned",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Status_Cleaned",
+              "displayName": "Status_Cleaned",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Department_Cleaned",
+              "displayName": "Department_Cleaned",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Category_Cleaned",
+              "displayName": "Category_Cleaned",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Categorical_Flags",
+              "displayName": "Categorical_Flags",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Categorical_Review_Required",
+              "displayName": "Categorical_Review_Required",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2144,
+        80
+      ],
+      "id": "ed774b4c-876a-412c-ad33-8c3cbe099bf7",
+      "name": "QUARANTINE",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "kxlwWRtE6XaBqrzS",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1-bUUX9u1cUYjKEUlZ4-O6xJgnyj9A8w9zRWvXfFUsw4",
+          "mode": "list",
+          "cachedResultName": "financial_raw_data",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1-bUUX9u1cUYjKEUlZ4-O6xJgnyj9A8w9zRWvXfFUsw4/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 22116898,
+          "mode": "list",
+          "cachedResultName": "Clean_Transactions",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1-bUUX9u1cUYjKEUlZ4-O6xJgnyj9A8w9zRWvXfFUsw4/edit#gid=22116898"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "Transaction_ID",
+              "displayName": "Transaction_ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Transaction_Date",
+              "displayName": "Transaction_Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Transaction_Type",
+              "displayName": "Transaction_Type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Category",
+              "displayName": "Category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Department",
+              "displayName": "Department",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Description",
+              "displayName": "Description",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Amount",
+              "displayName": "Amount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Currency",
+              "displayName": "Currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Amount_Raw",
+              "displayName": "Amount_Raw",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Amount_Cleaned",
+              "displayName": "Amount_Cleaned",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Data_Quality_Flag",
+              "displayName": "Data_Quality_Flag",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "All_Flags",
+              "displayName": "All_Flags",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Review_Required",
+              "displayName": "Review_Required",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Review_Reason",
+              "displayName": "Review_Reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Record_Disposition",
+              "displayName": "Record_Disposition",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Include_In_Financial_Analysis",
+              "displayName": "Include_In_Financial_Analysis",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Transaction_ID_Normalized",
+              "displayName": "Transaction_ID_Normalized",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Duplicate_Flag",
+              "displayName": "Duplicate_Flag",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Duplicate_Count",
+              "displayName": "Duplicate_Count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Duplicate_Review_Required",
+              "displayName": "Duplicate_Review_Required",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Transaction_Date_Raw",
+              "displayName": "Transaction_Date_Raw",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Transaction_Date_Cleaned",
+              "displayName": "Transaction_Date_Cleaned",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Date_Validation_Flag",
+              "displayName": "Date_Validation_Flag",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Transaction_Type_Cleaned",
+              "displayName": "Transaction_Type_Cleaned",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Status_Cleaned",
+              "displayName": "Status_Cleaned",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Department_Cleaned",
+              "displayName": "Department_Cleaned",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Category_Cleaned",
+              "displayName": "Category_Cleaned",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Categorical_Flags",
+              "displayName": "Categorical_Flags",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Categorical_Review_Required",
+              "displayName": "Categorical_Review_Required",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2160,
+        400
+      ],
+      "id": "b7972ec1-1cd2-4cf1-989f-f7bcffd22053",
+      "name": "ACCEPTED",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "kxlwWRtE6XaBqrzS",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst items = $input.all();\n\n// 1. Create a map to count Transaction_ID occurrences\nconst idCounts = new Map();\n\nfor (const item of items) {\n  const rawID = item.json.Transaction_ID;\n\n  // Normalize the ID for comparison\n  const normalizedID = String(rawID ?? \"\")\n    .trim()\n    .toUpperCase();\n\n  // Skip empty IDs\n  if (!normalizedID) {\n    continue;\n  }\n\n  // Count how many times this ID appears\n  idCounts.set(\n    normalizedID,\n    (idCounts.get(normalizedID) || 0) + 1\n  );\n}\n\n// 2. Add duplicate detection fields to every record\nreturn items.map(item => {\n  const data = item.json;\n\n  const normalizedID = String(data.Transaction_ID ?? \"\")\n    .trim()\n    .toUpperCase();\n\n  const occurrenceCount = normalizedID\n    ? idCounts.get(normalizedID)\n    : 0;\n\n  let duplicateFlag;\n\n  if (!normalizedID) {\n    duplicateFlag = \"MISSING_ID\";\n  } else if (occurrenceCount > 1) {\n    duplicateFlag = \"DUPLICATE\";\n  } else {\n    duplicateFlag = \"UNIQUE\";\n  }\n\n  return {\n    json: {\n      ...data,\n      Transaction_ID_Normalized: normalizedID || null,\n      Duplicate_Flag: duplicateFlag,\n      Duplicate_Count: occurrenceCount,\n      Duplicate_Review_Required: duplicateFlag !== \"UNIQUE\"\n    }\n  };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        320
+      ],
+      "id": "b800b59a-090b-4dbf-b775-062dac42bd48",
+      "name": "DUPLICATE DETECTION"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst items = $input.all();\n\nfunction parseDate(rawValue) {\n  const raw = String(rawValue ?? \"\").trim();\n\n  if (!raw) {\n    return { cleaned: null, flag: \"MISSING_DATE\" };\n  }\n\n  let year, month, day;\n  let match;\n\n  // YYYY-MM-DD or YYYY/MM/DD\n  match = raw.match(/^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})$/);\n\n  if (match) {\n    [, year, month, day] = match;\n  } else {\n    // DD/MM/YYYY or DD-MM-YYYY\n    match = raw.match(/^(\\d{1,2})[-/](\\d{1,2})[-/](\\d{4})$/);\n\n    if (match) {\n      [, day, month, year] = match;\n    } else {\n      // DD Mon YYYY, e.g. 25 Jan 2025\n      match = raw.match(/^(\\d{1,2})\\s+([A-Za-z]{3,})\\s+(\\d{4})$/);\n\n      if (match) {\n        const months = {\n          jan: 1, feb: 2, mar: 3, apr: 4,\n          may: 5, jun: 6, jul: 7, aug: 8,\n          sep: 9, oct: 10, nov: 11, dec: 12\n        };\n\n        day = match[1];\n        month = months[match[2].slice(0, 3).toLowerCase()];\n        year = match[3];\n\n        if (!month) {\n          return { cleaned: null, flag: \"INVALID_DATE\" };\n        }\n      } else {\n        return { cleaned: null, flag: \"INVALID_DATE\" };\n      }\n    }\n  }\n\n  year = Number(year);\n  month = Number(month);\n  day = Number(day);\n\n  const date = new Date(Date.UTC(year, month - 1, day));\n\n  const valid =\n    Number.isInteger(year) &&\n    year >= 1900 &&\n    year <= 2100 &&\n    date.getUTCFullYear() === year &&\n    date.getUTCMonth() === month - 1 &&\n    date.getUTCDate() === day;\n\n  if (!valid) {\n    return { cleaned: null, flag: \"INVALID_DATE\" };\n  }\n\n  return {\n    cleaned:\n      `${year}-${String(month).padStart(2, \"0\")}-${String(day).padStart(2, \"0\")}`,\n    flag: \"VALID\"\n  };\n}\n\nreturn items.map(item => {\n  const data = item.json;\n  const result = parseDate(data.Transaction_Date);\n\n  return {\n    json: {\n      ...data,\n      Transaction_Date_Raw: data.Transaction_Date,\n      Transaction_Date_Cleaned: result.cleaned,\n      Date_Validation_Flag: result.flag\n    }\n  };\n});\n\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        912,
+        336
+      ],
+      "id": "8eb09454-db8d-462d-9c07-3a000b7a05c7",
+      "name": "Date standarization"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst items = $input.all();\n\n// Standardization maps\nconst standardizationMaps = {\n  Transaction_Type: {\n    \"income\": \"Income\",\n    \"expense\": \"Expense\"\n  },\n\n  Status: {\n    \"paid\": \"Paid\",\n    \"pending\": \"Pending\",\n    \"cancelled\": \"Cancelled\",\n    \"completed\": \"Completed\"\n  },\n\n  Department: {\n    \"finance\": \"Finance\",\n    \"marketing\": \"Marketing\",\n    \"hr\": \"HR\",\n    \"human resources\": \"HR\",\n    \"operations\": \"Operations\",\n    \"sales\": \"Sales\",\n    \"it\": \"IT\"\n  },\n\n  Category: {\n    \"consulting\": \"Consulting\",\n    \"other income\": \"Other Income\",\n    \"service revenue\": \"Service Revenue\",\n    \"product sales\": \"Product Sales\"\n  }\n};\n\nreturn items.map(item => {\n  const data = item.json;\n  const updates = {};\n  const isExpense = String(data.Transaction_Type ?? \"\").trim().toLowerCase() === \"expense\";\n  const flags = [];\n\n  for (const [field, mapping] of Object.entries(standardizationMaps)) {\n\n    const originalValue = data[field];\n\n    // Category is only validated for Income rows (expenses are analysed by Department)\n    if (field === \"Category\" && isExpense) {\n      updates[`${field}_Cleaned`] = null;\n      continue;\n    }\n\n    if (\n      originalValue === null ||\n      originalValue === undefined ||\n      String(originalValue).trim() === \"\"\n    ) {\n      flags.push(`${field}_MISSING`);\n      updates[`${field}_Cleaned`] = null;\n      continue;\n    }\n\n    const normalizedValue = String(originalValue)\n      .trim()\n      .replace(/\\s+/g, \" \")\n      .toLowerCase();\n\n    if (mapping[normalizedValue]) {\n      updates[`${field}_Cleaned`] = mapping[normalizedValue];\n\n      if (String(originalValue).trim() !== mapping[normalizedValue]) {\n        flags.push(`${field}_STANDARDIZED`);\n      }\n\n    } else {\n      updates[`${field}_Cleaned`] = null;\n      flags.push(`${field}_UNKNOWN`);\n    }\n  }\n\n  return {\n    json: {\n      ...data,\n      ...updates,\n      Categorical_Flags: flags,\n      Categorical_Review_Required: flags.some(flag =>\n        flag.endsWith(\"_UNKNOWN\") || flag.endsWith(\"_MISSING\")\n      )\n    }\n  };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1104,
+        320
+      ],
+      "id": "4c351fcc-acae-4c7e-8003-b15328270dd1",
+      "name": "Catogery Check"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "46f72f51-c693-4cba-ba51-c39d6355acd9",
+              "name": "Transaction_ID_Normalized",
+              "value": "={{ $json.Transaction_ID_Normalized }}",
+              "type": "string"
+            },
+            {
+              "id": "d205d2d8-a4d3-480c-b5e9-52c11da4ec90",
+              "name": "Transaction_Date_Cleaned",
+              "value": "={{ $json.Transaction_Date_Cleaned }}",
+              "type": "string"
+            },
+            {
+              "id": "677c4a46-aa7d-40e5-a270-f6f852fec1f4",
+              "name": "Transaction_Type_Cleaned",
+              "value": "={{ $json.Transaction_Type_Cleaned }}",
+              "type": "string"
+            },
+            {
+              "id": "c51b2777-2bef-4456-b008-9123868815f5",
+              "name": "Department_Cleaned",
+              "value": "={{ $json.Department_Cleaned }}",
+              "type": "string"
+            },
+            {
+              "id": "18c8ddfe-6bbb-46a2-bf08-ae1b4ac8930b",
+              "name": "Description",
+              "value": "={{ $json.Description }}",
+              "type": "string"
+            },
+            {
+              "id": "81848c60-e9ab-4820-85d5-547be810b861",
+              "name": "Amount_Cleaned",
+              "value": "={{ $json.Amount_Cleaned }}",
+              "type": "number"
+            },
+            {
+              "id": "dbbe1ad1-4463-4f33-b2e0-d447809f8681",
+              "name": "Status_Cleaned",
+              "value": "={{ $json.Status_Cleaned }}",
+              "type": "string"
+            },
+            {
+              "id": "b09a6f18-f12a-41da-89ea-9a04dbdece9c",
+              "name": "Currency",
+              "value": "={{ $json.Currency }}",
+              "type": "string"
+            },
+            {
+              "id": "4d4d4337-af06-4a13-81c3-b607077b7880",
+              "name": "Category_Cleaned",
+              "value": "={{ $json.Category_Cleaned }}",
+              "type": "string"
+            },
+            {
+              "id": "fbf41418-6361-41a7-82f3-d7cce4debca3",
+              "name": "row_number",
+              "value": "={{ $json.row_number }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2384,
+        400
+      ],
+      "id": "252fadf6-55a8-4dec-a8cc-0cf9a4e1fa75",
+      "name": "needed fields"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "631dc59f-44ee-46ee-a981-92c3b68f2879",
+              "leftValue": "={{ $json.Status_Cleaned }}",
+              "rightValue": "Paid",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2640,
+        384
+      ],
+      "id": "9ef83bff-6363-4f51-9e63-c371acd24c2f",
+      "name": "paid or pending/cancelled"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst items = $input.all();\n\nconst summary = {};\n\nfor (const item of items) {\n  const row = item.json;\n\n  const type = String(row.Transaction_Type_Cleaned || \"\")\n    .trim()\n    .toLowerCase();\n\n  const currency = String(row.Currency || \"UNKNOWN\")\n    .trim()\n    .toUpperCase();\n\n  const amount = Number(\n    String(row.Amount_Cleaned ?? \"\").replace(/,/g, \"\")\n  );\n\n  if (!Number.isFinite(amount)) continue;\n\n  if (!summary[currency]) {\n    summary[currency] = {\n      Currency: currency,\n      Total_Income: 0,\n      Total_Expenses: 0,\n      Net_Cash_Flow: 0,\n      Transaction_Count: 0\n    };\n  }\n\n  if (type === \"income\") {\n    summary[currency].Total_Income += amount;\n    summary[currency].Transaction_Count++;\n  } else if (type === \"expense\") {\n    summary[currency].Total_Expenses += amount;\n    summary[currency].Transaction_Count++;\n  }\n}\n\nreturn Object.values(summary).map(result => {\n  result.Net_Cash_Flow =\n    result.Total_Income - result.Total_Expenses;\n\n  for (const key of [\n    \"Total_Income\",\n    \"Total_Expenses\",\n    \"Net_Cash_Flow\"\n  ]) {\n    result[key] = Number(result[key].toFixed(2));\n  }\n\n  return { json: result };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2896,
+        160
+      ],
+      "id": "44ebd4b4-50c8-4ffc-b916-dc84fafc6467",
+      "name": "Financial  Summary"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst items = $input.all();\nconst summary = {};\n\nfor (const item of items) {\n  const row = item.json;\n\n  const type = String(row.Transaction_Type_Cleaned || \"\")\n    .trim().toLowerCase();\n\n  if (type !== \"expense\") continue;\n\n  const department = row.Department_Cleaned || \"Unknown\";\n  const currency = String(row.Currency || \"UNKNOWN\").toUpperCase();\n  const amount = Number(\n    String(row.Amount_Cleaned ?? \"\").replace(/,/g, \"\")\n  );\n\n  if (!Number.isFinite(amount)) continue;\n\n  const key = `${department}|${currency}`;\n\n  if (!summary[key]) {\n    summary[key] = {\n      Department: department,\n      Currency: currency,\n      Total_Expenses: 0,\n      Transaction_Count: 0\n    };\n  }\n\n  summary[key].Total_Expenses += amount;\n  summary[key].Transaction_Count++;\n}\n\nreturn Object.values(summary)\n  .map(row => ({\n    json: {\n      ...row,\n      Total_Expenses: Number(row.Total_Expenses.toFixed(2))\n    }\n  }))\n  .sort((a, b) =>\n    b.json.Total_Expenses - a.json.Total_Expenses\n  );\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2832,
+        32
+      ],
+      "id": "047da560-bd3d-42c2-954b-017cd284d0bd",
+      "name": "Expenses By department"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst items = $input.all();\nconst monthly = {};\n\nfor (const item of items) {\n  const row = item.json;\n\n  const date = String(row.Transaction_Date_Cleaned || \"\");\n  const type = String(row.Transaction_Type_Cleaned || \"\")\n    .trim().toLowerCase();\n  const currency = String(row.Currency || \"UNKNOWN\")\n    .trim().toUpperCase();\n\n  const amount = Number(\n    String(row.Amount_Cleaned ?? \"\").replace(/,/g, \"\")\n  );\n\n  if (!date || !Number.isFinite(amount)) continue;\n  if (type !== \"income\" && type !== \"expense\") continue;\n\n  const parsedDate = new Date(date);\n\n  if (Number.isNaN(parsedDate.getTime())) continue;\n\n  const month = date.slice(0, 7);\n  const key = `${month}|${currency}`;\n\n  if (!monthly[key]) {\n    monthly[key] = {\n      Month: month,\n      Currency: currency,\n      Total_Income: 0,\n      Total_Expenses: 0,\n      Net_Cash_Flow: 0,\n      Transaction_Count: 0\n    };\n  }\n\n  if (type === \"income\") {\n    monthly[key].Total_Income += amount;\n  } else {\n    monthly[key].Total_Expenses += amount;\n  }\n\n  monthly[key].Transaction_Count++;\n}\n\nreturn Object.values(monthly)\n  .map(row => {\n    row.Net_Cash_Flow =\n      row.Total_Income - row.Total_Expenses;\n\n    for (const key of [\n      \"Total_Income\",\n      \"Total_Expenses\",\n      \"Net_Cash_Flow\"\n    ]) {\n      row[key] = Number(row[key].toFixed(2));\n    }\n\n    return { json: row };\n  })\n  .sort((a, b) =>\n    a.json.Month.localeCompare(b.json.Month) ||\n    a.json.Currency.localeCompare(b.json.Currency)\n  );\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2880,
+        320
+      ],
+      "id": "d060d040-91e1-49d3-aa6b-825b34aaaeee",
+      "name": "monthly expenses"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst items = $input.all();\n\nconst summary = {\n  Total_Records: items.length,\n  Accepted_Records: 0,\n  Review_Records: 0,\n  Quarantined_Records: 0,\n  Duplicate_Records: 0,\n  Missing_ID_Records: 0,\n  Invalid_Date_Records: 0,\n  Missing_Date_Records: 0,\n  Categorical_Review_Records: 0,\n  Flag_Counts: {}\n};\n\nfor (const item of items) {\n  const row = item.json;\n\n  // Count final data-quality dispositions\n  if (row.Record_Disposition === \"ACCEPT\") {\n    summary.Accepted_Records++;\n  } else if (row.Record_Disposition === \"REVIEW\") {\n    summary.Review_Records++;\n  } else if (row.Record_Disposition === \"QUARANTINE\") {\n    summary.Quarantined_Records++;\n  }\n\n  // Duplicate and missing ID checks\n  if (row.Duplicate_Flag === \"DUPLICATE\") {\n    summary.Duplicate_Records++;\n  }\n\n  if (\n    row.Duplicate_Flag === \"MISSING_ID\" ||\n    !row.Transaction_ID_Normalized\n  ) {\n    summary.Missing_ID_Records++;\n  }\n\n  // Date checks\n  if (row.Date_Validation_Flag === \"INVALID_DATE\") {\n    summary.Invalid_Date_Records++;\n  }\n\n  if (row.Date_Validation_Flag === \"MISSING_DATE\") {\n    summary.Missing_Date_Records++;\n  }\n\n  // Categorical checks\n  if (row.Categorical_Review_Required === true) {\n    summary.Categorical_Review_Records++;\n  }\n\n  // Count each data-quality flag\n  const flags = Array.isArray(row.All_Flags)\n    ? row.All_Flags\n    : [];\n\n  for (const flag of flags) {\n    summary.Flag_Counts[flag] =\n      (summary.Flag_Counts[flag] || 0) + 1;\n  }\n}\n\nsummary.Run_Date = new Date().toISOString().slice(0, 10);\nsummary.Flag_Counts = JSON.stringify(summary.Flag_Counts);\n\nreturn [{ json: summary }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1504,
+        64
+      ],
+      "id": "2ab5e864-48f9-4862-8a94-0b225e54bb30",
+      "name": "Data Quality Summary"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst items = $input.all();\nconst summary = {};\n\nfor (const item of items) {\n  const row = item.json;\n\n  const type = String(row.Transaction_Type_Cleaned || \"\")\n    .trim()\n    .toLowerCase();\n\n  // Keep income transactions only\n  if (type !== \"income\") continue;\n\n  // Use standardized category\n  const category = String(\n    row.Category_Cleaned || \"Needs Review\"\n  ).trim();\n\n  const currency = String(row.Currency || \"UNKNOWN\")\n    .trim()\n    .toUpperCase();\n\n  const amount = Number(\n    String(row.Amount_Cleaned ?? \"\").replace(/,/g, \"\")\n  );\n\n  if (!Number.isFinite(amount)) continue;\n\n  const key = `${category}|${currency}`;\n\n  if (!summary[key]) {\n    summary[key] = {\n      Category: category,\n      Currency: currency,\n      Total_Income: 0,\n      Transaction_Count: 0\n    };\n  }\n\n  summary[key].Total_Income += amount;\n  summary[key].Transaction_Count++;\n}\n\nreturn Object.values(summary)\n  .map(row => ({\n    json: {\n      ...row,\n      Total_Income: Number(row.Total_Income.toFixed(2))\n    }\n  }))\n  .sort((a, b) =>\n    a.json.Currency.localeCompare(b.json.Currency) ||\n    b.json.Total_Income - a.json.Total_Income\n  );\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2896,
+        480
+      ],
+      "id": "508c841a-1d0b-4c30-84a3-1952e714e4ed",
+      "name": "Income By Category"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1EKp96qWrEsHAICe8noZdvypd9oxkXJ3_TCk70JSvYtM",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1779674851,
+          "mode": "list",
+          "cachedResultName": "Monthly_Financial_Trend",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1EKp96qWrEsHAICe8noZdvypd9oxkXJ3_TCk70JSvYtM/edit#gid=1779674851"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Month": "={{ $json.Month }}",
+            "Currency": "={{ $json.Currency }}",
+            "Total_Income": "={{ $json.Total_Income }}",
+            "Total_Expenses": "={{ $json.Total_Expenses }}",
+            "Net_Cash_Flow": "={{ $json.Net_Cash_Flow }}",
+            "Transaction_Count": "={{ $json.Transaction_Count }}"
+          },
+          "matchingColumns": [
+            "Month",
+            "Currency"
+          ],
+          "schema": [
+            {
+              "id": "Month",
+              "displayName": "Month",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Currency",
+              "displayName": "Currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Total_Income",
+              "displayName": "Total_Income",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Total_Expenses",
+              "displayName": "Total_Expenses",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Net_Cash_Flow",
+              "displayName": "Net_Cash_Flow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Transaction_Count",
+              "displayName": "Transaction_Count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        3200,
+        16
+      ],
+      "id": "aaf9f099-8758-462a-bc5a-446c1b2ae161",
+      "name": "Save Monthly Trend",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "kxlwWRtE6XaBqrzS",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1EKp96qWrEsHAICe8noZdvypd9oxkXJ3_TCk70JSvYtM",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Financial_Summary",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Currency": "={{ $json.Currency }}",
+            "Total_Income": "={{ $json.Total_Income }}",
+            "Total_Expenses": "={{ $json.Total_Expenses }}",
+            "Net_Cash_Flow": "={{ $json.Net_Cash_Flow }}",
+            "Transaction_Count": "={{ $json.Transaction_Count }}"
+          },
+          "matchingColumns": [
+            "Currency"
+          ],
+          "schema": [
+            {
+              "id": "Currency",
+              "displayName": "Currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Total_Income",
+              "displayName": "Total_Income",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Total_Expenses",
+              "displayName": "Total_Expenses",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Net_Cash_Flow",
+              "displayName": "Net_Cash_Flow",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Transaction_Count",
+              "displayName": "Transaction_Count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        3200,
+        176
+      ],
+      "id": "1162b7c0-f785-4aaa-9766-867dcf50404e",
+      "name": "Save Financial Summary",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "kxlwWRtE6XaBqrzS",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1EKp96qWrEsHAICe8noZdvypd9oxkXJ3_TCk70JSvYtM",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Expenses_By_Department",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Department": "={{ $json.Department }}",
+            "Currency": "={{ $json.Currency }}",
+            "Total_Expenses": "={{ $json.Total_Expenses }}",
+            "Transaction_Count": "={{ $json.Transaction_Count }}"
+          },
+          "matchingColumns": [
+            "Department",
+            "Currency"
+          ],
+          "schema": [
+            {
+              "id": "Department",
+              "displayName": "Department",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Currency",
+              "displayName": "Currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Total_Expenses",
+              "displayName": "Total_Expenses",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Transaction_Count",
+              "displayName": "Transaction_Count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        3200,
+        336
+      ],
+      "id": "a441b034-f294-4822-bebb-261128f48b94",
+      "name": "Save Expenses By Department",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "kxlwWRtE6XaBqrzS",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1EKp96qWrEsHAICe8noZdvypd9oxkXJ3_TCk70JSvYtM",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Income_By_Category",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Category": "={{ $json.Category }}",
+            "Currency": "={{ $json.Currency }}",
+            "Total_Income": "={{ $json.Total_Income }}",
+            "Transaction_Count": "={{ $json.Transaction_Count }}"
+          },
+          "matchingColumns": [
+            "Category",
+            "Currency"
+          ],
+          "schema": [
+            {
+              "id": "Category",
+              "displayName": "Category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Currency",
+              "displayName": "Currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Total_Income",
+              "displayName": "Total_Income",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Transaction_Count",
+              "displayName": "Transaction_Count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        3200,
+        496
+      ],
+      "id": "825d9e46-438c-4a66-941a-d1b9048aef0a",
+      "name": "Save Income By Category",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "kxlwWRtE6XaBqrzS",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1EKp96qWrEsHAICe8noZdvypd9oxkXJ3_TCk70JSvYtM",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Pending_Cancelled",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": "={{ $json.row_number }}",
+            "Transaction_ID_Normalized": "={{ $json.Transaction_ID_Normalized }}",
+            "Transaction_Date_Cleaned": "={{ $json.Transaction_Date_Cleaned }}",
+            "Transaction_Type_Cleaned": "={{ $json.Transaction_Type_Cleaned }}",
+            "Category_Cleaned": "={{ $json.Category_Cleaned }}",
+            "Department_Cleaned": "={{ $json.Department_Cleaned }}",
+            "Description": "={{ $json.Description }}",
+            "Amount_Cleaned": "={{ $json.Amount_Cleaned }}",
+            "Status_Cleaned": "={{ $json.Status_Cleaned }}",
+            "Currency": "={{ $json.Currency }}"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Transaction_ID_Normalized",
+              "displayName": "Transaction_ID_Normalized",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Transaction_Date_Cleaned",
+              "displayName": "Transaction_Date_Cleaned",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Transaction_Type_Cleaned",
+              "displayName": "Transaction_Type_Cleaned",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Category_Cleaned",
+              "displayName": "Category_Cleaned",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Department_Cleaned",
+              "displayName": "Department_Cleaned",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Description",
+              "displayName": "Description",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Amount_Cleaned",
+              "displayName": "Amount_Cleaned",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Status_Cleaned",
+              "displayName": "Status_Cleaned",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Currency",
+              "displayName": "Currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        3200,
+        688
+      ],
+      "id": "53cad3c7-e656-4d4b-bebf-41d94c344ca2",
+      "name": "Save Pending and Cancelled",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "kxlwWRtE6XaBqrzS",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1EKp96qWrEsHAICe8noZdvypd9oxkXJ3_TCk70JSvYtM",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Data_Quality_Summary",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Run_Date": "={{ $json.Run_Date }}",
+            "Total_Records": "={{ $json.Total_Records }}",
+            "Accepted_Records": "={{ $json.Accepted_Records }}",
+            "Review_Records": "={{ $json.Review_Records }}",
+            "Quarantined_Records": "={{ $json.Quarantined_Records }}",
+            "Duplicate_Records": "={{ $json.Duplicate_Records }}",
+            "Missing_ID_Records": "={{ $json.Missing_ID_Records }}",
+            "Invalid_Date_Records": "={{ $json.Invalid_Date_Records }}",
+            "Missing_Date_Records": "={{ $json.Missing_Date_Records }}",
+            "Categorical_Review_Records": "={{ $json.Categorical_Review_Records }}",
+            "Flag_Counts": "={{ $json.Flag_Counts }}"
+          },
+          "matchingColumns": [
+            "Run_Date"
+          ],
+          "schema": [
+            {
+              "id": "Run_Date",
+              "displayName": "Run_Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Total_Records",
+              "displayName": "Total_Records",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Accepted_Records",
+              "displayName": "Accepted_Records",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Review_Records",
+              "displayName": "Review_Records",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Quarantined_Records",
+              "displayName": "Quarantined_Records",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Duplicate_Records",
+              "displayName": "Duplicate_Records",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Missing_ID_Records",
+              "displayName": "Missing_ID_Records",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Invalid_Date_Records",
+              "displayName": "Invalid_Date_Records",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Missing_Date_Records",
+              "displayName": "Missing_Date_Records",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Categorical_Review_Records",
+              "displayName": "Categorical_Review_Records",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Flag_Counts",
+              "displayName": "Flag_Counts",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1760,
+        0
+      ],
+      "id": "b4eebf97-05b6-45aa-a173-bed547844dc5",
+      "name": "Save Data Quality Summary",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "kxlwWRtE6XaBqrzS",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "045a1d8c-ca84-4ae5-bfc3-2906c46ef35c",
+              "leftValue": "={{ $json.Amount_Cleaned }}",
+              "rightValue": 10000,
+              "operator": {
+                "type": "number",
+                "operation": "lte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2144,
+        288
+      ],
+      "id": "cac9b882-503c-415e-907f-d59733c515d0",
+      "name": "OutlierCheck"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e6264320-0ca7-4fd5-8703-8f37d8e81989",
+              "name": "Record_Disposition",
+              "value": "REVIEW",
+              "type": "string"
+            },
+            {
+              "id": "1f6451a2-eeba-4d84-88dd-9118634805bd",
+              "name": "Review_Required",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "e807ffc0-5bec-4e08-987b-069c28a4039b",
+              "name": "Review_Reason",
+              "value": "OUTLIER_AMOUNT",
+              "type": "string"
+            },
+            {
+              "id": "14d5653e-03ba-4ce1-9fc6-f55e843adb30",
+              "name": "Include_In_Financial_Analysis",
+              "value": false,
+              "type": "boolean"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2384,
+        624
+      ],
+      "id": "fd22028c-1dca-4041-8d0b-94e7ffc422f0",
+      "name": "Mark as Outlier"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "financial data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "financial data": {
+      "main": [
+        [
+          {
+            "node": "Renaming",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Renaming": {
+      "main": [
+        [
+          {
+            "node": "DUPLICATE DETECTION",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Data Validation": {
+      "main": [
+        [
+          {
+            "node": "Data Quality Summary",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "quarantineCheck",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "quarantineCheck": {
+      "main": [
+        [
+          {
+            "node": "QUARANTINE",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "AcceptanceCheck",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AcceptanceCheck": {
+      "main": [
+        [
+          {
+            "node": "OutlierCheck",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "UnderReview",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DUPLICATE DETECTION": {
+      "main": [
+        [
+          {
+            "node": "Date standarization",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Date standarization": {
+      "main": [
+        [
+          {
+            "node": "Catogery Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Catogery Check": {
+      "main": [
+        [
+          {
+            "node": "Data Validation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "needed fields": {
+      "main": [
+        [
+          {
+            "node": "paid or pending/cancelled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "paid or pending/cancelled": {
+      "main": [
+        [
+          {
+            "node": "Expenses By department",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "monthly expenses",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Financial  Summary",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Income By Category",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save Pending and Cancelled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "monthly expenses": {
+      "main": [
+        [
+          {
+            "node": "Save Monthly Trend",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Data Quality Summary": {
+      "main": [
+        [
+          {
+            "node": "Save Data Quality Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Financial  Summary": {
+      "main": [
+        [
+          {
+            "node": "Save Financial Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Expenses By department": {
+      "main": [
+        [
+          {
+            "node": "Save Expenses By Department",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Income By Category": {
+      "main": [
+        [
+          {
+            "node": "Save Income By Category",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OutlierCheck": {
+      "main": [
+        [
+          {
+            "node": "ACCEPTED",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "needed fields",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark as Outlier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark as Outlier": {
+      "main": [
+        [
+          {
+            "node": "UnderReview",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "versionId": "90a475cf-9ac6-4ec7-bc47-36fca5c19b41",
+  "meta": {
+    "instanceId": "bb9cd48a94dee88c13f38d9e494f086537eb62d8f36a42ed5f137b01c751c6f7"
+  },
+  "nodeGroups": [],
+  "id": "tJTUWKVZ3QxH75aD",
+  "tags": []
+}
