@@ -108,7 +108,7 @@ Totals were cross-checked against an independent recomputation of the same raw d
 
 ## How to run it
 
-1. Import `Data_Analysis_workflow_FIXED.json` into n8n.
+1. Import `Data_Analysis_workflow.json` into n8n.
 2. Connect your **Google Sheets OAuth2** credential on each Google Sheets node.
 3. Point the nodes at your own raw-data and analysis spreadsheets. Each tab needs its header row (the column names are listed in the node mappings).
 4. Execute once manually, then activate the schedule.
@@ -116,7 +116,7 @@ Totals were cross-checked against an independent recomputation of the same raw d
 ## Repository contents
 
 ```
-├── Data_Analysis_workflow_FIXED.json   # n8n workflow
+├── Data_Analysis_workflow.json   # n8n workflow
 ├── README.md
 └── screenshots/                        # workflow canvas, output sheets
 ```
